@@ -92,25 +92,41 @@ int infoaddr, chunkaddr, vramaddr, cpuaddr;
 
 memset(VRAM, 0, 0x2000);
 infoaddr = (ROM[0x1C2BD+(res<<1)] | (ROM[0x1C2BD+(res<<1)+1] << 8)) + 0x10010;
-while (ROM[infoaddr] != 0xFF)
+const int romsize = sizeof(ROM);
+const int vramsize = sizeof(VRAM);
+while (infoaddr < romsize && ROM[infoaddr] != 0xFF)
     {   // decompress a chunk
+    if (infoaddr + 3 > romsize)
+        return;
     chunkaddr = (ROM[infoaddr] * 0x4000) + 0x10;
     cpuaddr = ROM[infoaddr+1] | (ROM[infoaddr+2] << 8);
     chunkaddr += cpuaddr & 0x3FFF;
+    if (chunkaddr + 2 > romsize)
+        return;
     vramaddr = ROM[chunkaddr+1] | (ROM[chunkaddr] << 8);
     chunkaddr += 2;
-    while (ROM[chunkaddr] != 0xFF)
+    while (true)
         {
+        if (chunkaddr >= romsize)
+            return;
         repcount = ROM[chunkaddr++];
+        if (repcount == 0xFF)
+            break;
+        bufflen = (BYTE)(repcount & 0x7F);
+        if (vramaddr + bufflen > vramsize)
+            return;
         if (repcount < 0x80)
             {   // RLE
+            if (chunkaddr >= romsize)
+                return;
             dataval = ROM[chunkaddr++];
             for (int i=0; i<repcount; i++)
                 VRAM[vramaddr++] = dataval;
             }
         else
             {   // Uncompressed
-            bufflen = (BYTE)(repcount & 0x7F);
+            if (chunkaddr + bufflen > romsize)
+                return;
             for (int i=0; i<bufflen; i++)
                 VRAM[vramaddr++] = ROM[chunkaddr++];
             }
@@ -179,6 +195,7 @@ if (memcmp(&ROM[0x1FFF9], "GOONIES", 7))
     {
     Application->MessageBox("Fatal error: The ROM ID string is incorrect. This is not a valid Goonies II ROM!", "Error message", MB_OK);
     Application->Terminate();
+    return;
     }
 
 ROMLoaded = true;
@@ -499,8 +516,10 @@ Canvas->TextOut(10, 525, IntToStr(ScrollBar1->Position));
 //---------------------------------------------------------------------------
 
 void __fastcall TMainForm::FormKeyDown(TObject *Sender, WORD &Key,
-      TShiftState Shift)
+      TShiftState /* Shift */)
 {
+if (!ROMLoaded || !DoorData)
+    return;
 int doorofs = 1;
 switch (Key)
     {
